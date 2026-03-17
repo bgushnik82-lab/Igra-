@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>ПОБЕГ ОТ ПИСЮНОВ 2.0</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; font-family: 'Arial Black', sans-serif; }
+        canvas { display: block; }
+        
+        /* Стартовый экран */
+        #start-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle, #2a1a10 0%, #000 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; color: #fff; text-align: center;
+        }
+        
+        /* Заголовок */
+        h1 { 
+            font-size: 95px; 
+            color: #fff;
+            text-shadow: 0 0 20px #ff00ff, 5px 5px 0 #4a2c1a; 
+            margin: 0;
+        }
+
+        /* Версия 2.0 */
+        .version { 
+            color: #ffff00; 
+            font-size: 35px; 
+            text-shadow: 0 0 15px #ffff00;
+            margin-bottom: 20px;
+        }
+
+        /* Описание */
+        .desc {
+            color: #00ff00;
+            font-size: 28px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        /* ПОСВЯЩЕНИЕ */
+        .dedication { 
+            color: #00ffff;           /* Неоновый голубой */
+            font-size: 50px;          /* Крупный размер */
+            font-style: italic; 
+            margin-top: 80px; 
+            padding-top: 20px; 
+            border-top: 3px double #444; 
+            text-shadow: 0 0 15px #00ffff;
+            font-family: 'Georgia', serif;
+        }
+
+        /* Кнопка */
+        .btn { 
+            background: #ff00ff; color: black; border: none; padding: 25px 50px; 
+            font-size: 30px; cursor: pointer; font-weight: bold;
+            border-radius: 60px; box-shadow: 0 0 30px #ff00ff; transition: 0.3s;
+        }
+        .btn:hover { transform: scale(1.1); box-shadow: 0 0 50px #ff00ff; }
+
+        /* Интерфейс в игре */
+        #ui {
+            position: absolute; top: 15px; left: 15px; color: #ff00ff;
+            background: rgba(0,0,0,0.85); padding: 15px; border: 3px solid #ff00ff;
+            pointer-events: none; border-radius: 10px; z-index: 10; display: none;
+            font-size: 20px;
+        }
+
+        #game-over {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: rgba(20,0,0,0.95); color: white; padding: 50px;
+            text-align: center; border: 8px solid #ff00ff; display: none; z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1>ПОБЕГ ОТ ПИСЮНОВ</h1>
+        <div class="version">версия 2.0</div>
+        <p class="desc">Теперь проходы шире — беги быстрее!</p>
+        <button class="btn" onclick="startGame()">В БОЙ!</button>
+        <div class="dedication">Игра посвящается Пидарюге БОНУ от Биста</div>
+    </div>
+
+    <div id="ui">
+        <div>❤️ HP: <span id="hp">1000</span></div>
+        <div>⏱️ ВРЕМЯ: <span id="time">0</span>с</div>
+    </div>
+
+    <div id="game-over">
+        <h1>ОНИ ТЕБЯ ДОГНАЛИ!</h1>
+        <p>Твое время: <span id="final-time">0</span> секунд</p>
+        <button class="btn" onclick="location.reload()">ПОПРОБОВАТЬ СНОВА</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        let gameActive = false;
+        let score = 0;
+        let keys = {};
+        let frame = 0;
+
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            speed: 5.5, hp: 1000, maxHp: 1000,
+            radius: 20
+        };
+
+        const enemies = [];
+        const maze = [];
+        const cellSize = 130; // Чуть увеличили ячейки для маневров
+
+        function initMaze() {
+            maze.length = 0;
+            for (let x = 0; x < canvas.width; x += cellSize) {
+                for (let y = 0; y < canvas.height; y += cellSize) {
+                    const distToCenter = Math.sqrt(Math.pow(x + cellSize/2 - player.x, 2) + Math.pow(y + cellSize/2 - player.y, 2));
+                    // Шанс появления стены
+                    if (Math.random() > 0.83 && distToCenter > 200) {
+                        maze.push({x: x + 10, y: y + 10, w: cellSize - 20, h: cellSize - 20});
+                    }
+                }
+            }
+        }
+
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup', e => keys[e.code] = false);
+
+        function startGame() {
+            document.getElementById('start-screen').style.display = 'none';
+            document.getElementById('ui').style.display = 'block';
+            gameActive = true;
+            initMaze();
+            spawnEnemy();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Функция проверки столкновений (стена)
+        function checkCollision(nx, ny, rad) {
+            for (let wall of maze) {
+                if (nx + rad > wall.x && nx - rad < wall.x + wall.w &&
+                    ny + rad > wall.y && ny - rad < wall.y + wall.h) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function spawnEnemy() {
+            if (!gameActive) return;
+            const side = Math.floor(Math.random() * 4);
+            let x, y;
+            if(side === 0) { x = Math.random()*canvas.width; y = -150; }
+            else if(side === 1) { x = canvas.width+150; y = Math.random()*canvas.height; }
+            else if(side === 2) { x = Math.random()*canvas.width; y = canvas.height+150; }
+            else { x = -150; y = Math.random()*canvas.height; }
+
+            enemies.push({
+                x: x, y: y,
+                speed: 1.3 + Math.random() * 1.6,
+                len: 85,
+                width: 32, 
+                angle: 0
+            });
+            setTimeout(spawnEnemy, Math.max(400, 1400 - score * 15));
+        }
+
+        function drawPlayer(x, y) {
+            ctx.save();
+            ctx.translate(x, y);
+            let bounce = Math.sin(frame * 0.2) * 5;
+            ctx.fillStyle = '#ffdbac';
+            ctx.beginPath(); ctx.arc(-15, 12 + bounce, 22, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(15, 12 + bounce, 22, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#2d5a27';
+            ctx.fillRect(-18, -15 + bounce, 36, 30);
+            ctx.fillStyle = '#ffdbac';
+            ctx.beginPath(); ctx.arc(0, -25 + bounce, 15, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawEnemy(en) {
+            ctx.save();
+            ctx.translate(en.x, en.y);
+            ctx.rotate(en.angle);
+            ctx.fillStyle = '#ff99cc';
+            ctx.beginPath(); ctx.arc(-en.len/2.5, -en.width/2, en.width/1.8, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(-en.len/2.5, en.width/2, en.width/1.8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#ffb3d9';
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(-en.len/2, -en.width/2, en.len, en.width, 15);
+            else ctx.rect(-en.len/2, -en.width/2, en.len, en.width);
+            ctx.fill();
+            ctx.fillStyle = '#ff4d94';
+            ctx.beginPath(); ctx.arc(en.len/2, 0, en.width/1.3, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+
+            // Логика игрока
+            let nextPX = player.x;
+            let nextPY = player.y;
+            if (keys['KeyW'] || keys['ArrowUp']) nextPY -= player.speed;
+            if (keys['KeyS'] || keys['ArrowDown']) nextPY += player.speed;
+            if (keys['KeyA'] || keys['ArrowLeft']) nextPX -= player.speed;
+            if (keys['KeyD'] || keys['ArrowRight']) nextPX += player.speed;
+
+            if (!checkCollision(nextPX, player.y, player.radius)) player.x = nextPX;
+            if (!checkCollision(player.x, nextPY, player.radius)) player.y = nextPY;
+
+            // Рендер
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Отрисовка стен
+            ctx.fillStyle = '#5d3a1a';
+            ctx.strokeStyle = '#3d2510';
+            ctx.lineWidth = 3;
+            maze.forEach(wall => {
+                ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
+                ctx.strokeRect(wall.x, wall.y, wall.w, wall.h);
+            });
+
+            // Логика и отрисовка врагов
+            enemies.forEach(en => {
+                let dx = player.x - en.x;
+                let dy = player.y - en.y;
+                let dist = Math.sqrt(dx*dx + dy*dy);
+                en.angle = Math.atan2(dy, dx);
+
+                let moveX = Math.cos(en.angle) * en.speed;
+                let moveY = Math.sin(en.angle) * en.speed;
+                
+                // Проверка стен для врагов (физика работает!)
+                if (!checkCollision(en.x + moveX, en.y, 15)) en.x += moveX;
+                if (!checkCollision(en.x, en.y + moveY, 15)) en.y += moveY;
+
+                if (dist < 50) player.hp -= 4;
+                drawEnemy(en);
+            });
+
+            drawPlayer(player.x, player.y);
+
+            // Состояние HP и Время
+            if (player.hp <= 0) {
+                gameActive = false;
+                document.getElementById('game-over').style.display = 'block';
+                document.getElementById('final-time').innerText = Math.floor(score);
+            }
+
+            score += 1/60;
+            frame++;
+            document.getElementById('time').innerText = Math.floor(score);
+            document.getElementById('hp').innerText = Math.max(0, Math.floor(player.hp));
+            
+            requestAnimationFrame(gameLoop);
+        }
+    </script>
+</body>
+</html>
